@@ -207,26 +207,39 @@ public class DefaultDocumentsService implements DocumentsService {
      */
     @Override
     public void ensureSyncFolderExists(String host, UserNextcloud.TokenProvider userSession, List<String> userStructures) {
-        String structureId = (userStructures != null && !userStructures.isEmpty()) ? userStructures.get(0) : null;
-        if (structureId == null) {
-            resolveAndCreateSyncFolder(host, userSession, userStructures, null, null);
-            return;
+        if (userStructures == null || userStructures.isEmpty()) {
+            return; // aucun établissement : pas de dossier synchronisé (« ENT_PARTAGE_UAI_ » seul n'aurait aucun sens)
         }
 
-        String cypher = "MATCH (s:Structure {id: $structureId}) RETURN s.UAI as UAI, s.name as name LIMIT 1";
-        JsonObject params = new JsonObject().put("structureId", structureId);
+        // Tous les établissements de l'utilisateur : on retient le premier qui a un UAI (pas forcément le premier de la liste).
+        String cypher = "MATCH (s:Structure) WHERE s.id IN $structureIds RETURN s.id as id, s.UAI as UAI, s.name as name";
+        JsonObject params = new JsonObject().put("structureIds", new JsonArray(userStructures));
         neo4j.execute(cypher, params, org.entcore.common.neo4j.Neo4jResult.validResultHandler(event -> {
             JsonArray results = event.isRight() ? event.right().getValue() : new JsonArray();
-            String uai = !results.isEmpty() ? results.getJsonObject(0).getString("UAI") : null;
-            String name = !results.isEmpty() ? results.getJsonObject(0).getString("name") : null;
-            resolveAndCreateSyncFolder(host, userSession, userStructures, uai, name);
+            final java.util.Map<String, JsonObject> byId = new java.util.HashMap<>();
+            results.forEach(o -> byId.put(((JsonObject) o).getString("id"), (JsonObject) o));
+            final List<JsonObject> ordered = new java.util.ArrayList<>();
+            userStructures.forEach(id -> { if (byId.containsKey(id)) ordered.add(byId.get(id)); });
+            final JsonObject chosen = DesktopConfigHelper.chooseSyncStructure(ordered);
+            if (chosen == null) {
+                return; // aucun établissement avec UAI ni nom exploitable : rien à créer
+            }
+            // La configuration locale se lit sur l'établissement retenu : il passe en tête de liste.
+            final List<String> chosenFirst = new java.util.ArrayList<>(userStructures);
+            chosenFirst.remove(chosen.getString("id"));
+            chosenFirst.add(0, chosen.getString("id"));
+            resolveAndCreateSyncFolder(host, userSession, chosenFirst, chosen.getString("UAI"), chosen.getString("name"));
         }));
     }
 
     private void resolveAndCreateSyncFolder(String host, UserNextcloud.TokenProvider userSession,
                                              List<String> userStructures, String uai, String name) {
         DesktopConfigHelper.getSyncFolderName(mongoDb, userStructures, uai, name)
-                .onSuccess(folderName -> createFolderIfMissing(host, userSession, folderName))
+                .onSuccess(folderName -> {
+                    if (folderName != null) {
+                        createFolderIfMissing(host, userSession, folderName);
+                    }
+                })
                 .onFailure(err -> log.warn("[Nextcloud@ensureSyncFolderExists] Failed to resolve sync folder name: " + err.getMessage()));
     }
 

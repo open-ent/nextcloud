@@ -63,6 +63,7 @@ public class DesktopConfigHelper {
      * préfixe par défaut + UAI/nom), utilisé pour la création automatique du dossier côté
      * serveur Nextcloud à la première connexion (cf. DefaultDocumentsService#listFiles).
      */
+    /** @return le nom du dossier, ou {@code null} s'il n'y a pas de suffixe exploitable (aucun dossier à créer) */
     public static Future<String> getSyncFolderName(MongoDb mongoDb, List<String> userStructures,
                                                      String structureUai, String structureName) {
         String structureId = (userStructures != null && !userStructures.isEmpty()) ? userStructures.get(0) : null;
@@ -78,8 +79,34 @@ public class DesktopConfigHelper {
             }
             String prefix = national != null && national.containsKey(Field.SYNCFOLDER)
                     ? national.getString(Field.SYNCFOLDER) : Field.DEFAULT_SYNC_FOLDER_PREFIX;
-            return prefix + structureSuffix(structureUai, structureName);
+            final String suffix = structureSuffix(structureUai, structureName);
+            // Sans UAI ni nom exploitable, « ENT_PARTAGE_UAI_ » seul n'a aucun sens : pas de dossier (null).
+            return suffix.isEmpty() ? null : prefix + suffix;
         });
+    }
+
+    /**
+     * Établissement à retenir pour nommer le dossier synchronisé : le premier, dans l'ordre de l'utilisateur, qui a un UAI ;
+     * à défaut, le premier dont le nom donne un suffixe ; sinon {@code null} (aucun dossier à créer).
+     * Exemple : [établissement sans UAI, établissement UAI 0291104T] retient le second, donnant « ENT_PARTAGE_UAI_0291104T ».
+     *
+     * @param orderedStructures lignes {id, UAI, name}, dans l'ordre des établissements de l'utilisateur
+     */
+    public static JsonObject chooseSyncStructure(List<JsonObject> orderedStructures) {
+        if (orderedStructures == null) {
+            return null;
+        }
+        for (JsonObject row : orderedStructures) {
+            if (!structureSuffix(row.getString("UAI"), null).isEmpty()) {
+                return row;
+            }
+        }
+        for (JsonObject row : orderedStructures) {
+            if (!structureSuffix(null, row.getString("name")).isEmpty()) {
+                return row;
+            }
+        }
+        return null;
     }
 
     /**
