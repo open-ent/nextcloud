@@ -86,27 +86,26 @@ public class DesktopConfigHelper {
     }
 
     /**
-     * Établissement à retenir pour nommer le dossier synchronisé : le premier, dans l'ordre de l'utilisateur, qui a un UAI ;
-     * à défaut, le premier dont le nom donne un suffixe ; sinon {@code null} (aucun dossier à créer).
-     * Exemple : [établissement sans UAI, établissement UAI 0291104T] retient le second, donnant « ENT_PARTAGE_UAI_0291104T ».
+     * Établissements pour lesquels un dossier synchronisé doit exister : TOUS ceux de l'utilisateur qui ont un UAI (utilisateur
+     * multi-sites : un dossier par UAI), dans l'ordre de l'utilisateur, sans doublon d'UAI. Un établissement sans UAI n'en donne
+     * aucun : « ENT_PARTAGE_UAI_ » seul n'aurait aucun sens, et le nom ne remplace pas l'UAI.
+     * Exemple : [sans UAI, UAI 0291104T, UAI 0290642R] donne les deux derniers ; [sans UAI] ne donne rien.
      *
      * @param orderedStructures lignes {id, UAI, name}, dans l'ordre des établissements de l'utilisateur
      */
-    public static JsonObject chooseSyncStructure(List<JsonObject> orderedStructures) {
+    public static List<JsonObject> structuresWithUai(List<JsonObject> orderedStructures) {
+        final List<JsonObject> result = new java.util.ArrayList<>();
         if (orderedStructures == null) {
-            return null;
+            return result;
         }
+        final java.util.Set<String> seen = new java.util.HashSet<>();
         for (JsonObject row : orderedStructures) {
-            if (!structureSuffix(row.getString("UAI"), null).isEmpty()) {
-                return row;
+            final String uai = row.getString("UAI");
+            if (uai != null && !uai.trim().isEmpty() && seen.add(uai.trim().toUpperCase())) {
+                result.add(row);
             }
         }
-        for (JsonObject row : orderedStructures) {
-            if (!structureSuffix(null, row.getString("name")).isEmpty()) {
-                return row;
-            }
-        }
-        return null;
+        return result;
     }
 
     /**

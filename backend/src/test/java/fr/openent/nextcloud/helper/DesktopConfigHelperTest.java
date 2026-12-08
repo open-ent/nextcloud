@@ -5,9 +5,10 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class DesktopConfigHelperTest {
 
@@ -16,24 +17,28 @@ public class DesktopConfigHelperTest {
     }
 
     @Test
-    public void lePremierEtablissementAvecUaiEstRetenuMemeSiCeNestPasLePremier() {
-        // Cas réel : le premier établissement n'a pas d'UAI, le second oui → « ENT_PARTAGE_UAI_0291104T », jamais « ENT_PARTAGE_UAI_ ».
-        final JsonObject chosen = DesktopConfigHelper.chooseSyncStructure(
-                Arrays.asList(s("a", null, null), s("b", "0291104t", "Collège")));
-        assertEquals("b", chosen.getString("id"));
+    public void unDossierParUaiPourUnUtilisateurMultiSites() {
+        // Cas réel : un établissement sans UAI puis deux avec UAI → deux dossiers, jamais « ENT_PARTAGE_UAI_ » seul.
+        final List<JsonObject> r = DesktopConfigHelper.structuresWithUai(
+                Arrays.asList(s("a", null, "Sans code"), s("b", "0291104t", "Collège"), s("c", "0290642R", "École")));
+        assertEquals(2, r.size());
+        assertEquals("b", r.get(0).getString("id"));
+        assertEquals("c", r.get(1).getString("id"));
     }
 
     @Test
-    public void sansUaiOnRetientLePremierNomExploitable() {
-        final JsonObject chosen = DesktopConfigHelper.chooseSyncStructure(
-                Arrays.asList(s("a", " ", "  "), s("b", null, "Collège Pierre Mendès France")));
-        assertEquals("b", chosen.getString("id"));
+    public void deuxEtablissementsDeMemeUaiDonnentUnSeulDossier() {
+        final List<JsonObject> r = DesktopConfigHelper.structuresWithUai(
+                Arrays.asList(s("a", "0291104T", null), s("b", " 0291104t ", null)));
+        assertEquals(1, r.size());
+        assertEquals("a", r.get(0).getString("id"));
     }
 
     @Test
-    public void sansUaiNiNomAucunDossier() {
-        assertNull(DesktopConfigHelper.chooseSyncStructure(Arrays.asList(s("a", null, null), s("b", "", "---"))));
-        assertNull(DesktopConfigHelper.chooseSyncStructure(Collections.<JsonObject>emptyList()));
-        assertNull(DesktopConfigHelper.chooseSyncStructure(null));
+    public void sansUaiAucunDossierMemeAvecUnNom() {
+        assertTrue(DesktopConfigHelper.structuresWithUai(
+                Arrays.asList(s("a", null, "Collège Pierre Mendès France"), s("b", "  ", "École"))).isEmpty());
+        assertTrue(DesktopConfigHelper.structuresWithUai(Collections.<JsonObject>emptyList()).isEmpty());
+        assertTrue(DesktopConfigHelper.structuresWithUai(null).isEmpty());
     }
 }

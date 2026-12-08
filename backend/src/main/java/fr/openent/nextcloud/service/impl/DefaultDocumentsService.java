@@ -211,7 +211,7 @@ public class DefaultDocumentsService implements DocumentsService {
             return; // aucun établissement : pas de dossier synchronisé (« ENT_PARTAGE_UAI_ » seul n'aurait aucun sens)
         }
 
-        // Tous les établissements de l'utilisateur : on retient le premier qui a un UAI (pas forcément le premier de la liste).
+        // Tous les établissements de l'utilisateur : un dossier par UAI (multi-sites) ; aucun s'il n'a aucun UAI.
         String cypher = "MATCH (s:Structure) WHERE s.id IN $structureIds RETURN s.id as id, s.UAI as UAI, s.name as name";
         JsonObject params = new JsonObject().put("structureIds", new JsonArray(userStructures));
         neo4j.execute(cypher, params, org.entcore.common.neo4j.Neo4jResult.validResultHandler(event -> {
@@ -220,23 +220,24 @@ public class DefaultDocumentsService implements DocumentsService {
             results.forEach(o -> byId.put(((JsonObject) o).getString("id"), (JsonObject) o));
             final List<JsonObject> ordered = new java.util.ArrayList<>();
             userStructures.forEach(id -> { if (byId.containsKey(id)) ordered.add(byId.get(id)); });
-            final JsonObject chosen = DesktopConfigHelper.chooseSyncStructure(ordered);
-            if (chosen == null) {
-                return; // aucun établissement avec UAI ni nom exploitable : rien à créer
+            final java.util.Set<String> created = new java.util.HashSet<>();
+            for (JsonObject structure : DesktopConfigHelper.structuresWithUai(ordered)) {
+                // La configuration locale se lit sur CET établissement : il passe en tête de liste.
+                final List<String> thisFirst = new java.util.ArrayList<>(userStructures);
+                thisFirst.remove(structure.getString("id"));
+                thisFirst.add(0, structure.getString("id"));
+                resolveAndCreateSyncFolder(host, userSession, thisFirst, structure.getString("UAI"), null, created);
             }
-            // La configuration locale se lit sur l'établissement retenu : il passe en tête de liste.
-            final List<String> chosenFirst = new java.util.ArrayList<>(userStructures);
-            chosenFirst.remove(chosen.getString("id"));
-            chosenFirst.add(0, chosen.getString("id"));
-            resolveAndCreateSyncFolder(host, userSession, chosenFirst, chosen.getString("UAI"), chosen.getString("name"));
         }));
     }
 
     private void resolveAndCreateSyncFolder(String host, UserNextcloud.TokenProvider userSession,
-                                             List<String> userStructures, String uai, String name) {
+                                             List<String> userStructures, String uai, String name,
+                                             java.util.Set<String> alreadyCreated) {
         DesktopConfigHelper.getSyncFolderName(mongoDb, userStructures, uai, name)
                 .onSuccess(folderName -> {
-                    if (folderName != null) {
+                    // null : pas de suffixe exploitable ; doublon : une surcharge locale peut donner le même nom à deux établissements.
+                    if (folderName != null && alreadyCreated.add(folderName)) {
                         createFolderIfMissing(host, userSession, folderName);
                     }
                 })
