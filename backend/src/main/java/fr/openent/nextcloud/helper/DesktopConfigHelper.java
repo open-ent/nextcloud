@@ -86,11 +86,6 @@ public class DesktopConfigHelper {
     }
 
     /**
-     * UAI pour lesquels un dossier synchronisé doit exister : TOUS les UAI de l'utilisateur (multi-sites : un dossier par UAI),
-     * dans son ordre, en majuscules et sans doublon. Aucun UAI donne une liste vide : « ENT_PARTAGE_UAI_ » seul n'aurait aucun sens.
-     * Exemple : [" 0291104t", "0290642R", "0291104T", ""] donne ["0291104T", "0290642R"] ; null ou [] ne donne rien.
-     */
-    /**
      * Vrai si le chemin désigne à lui seul (premier niveau) l'un des dossiers synchronisés protégés.
      * Exemple : « /ENT_PARTAGE_UAI_0291104T/ » ou « ent_partage_uai_0291104t » avec protégés {"ENT_PARTAGE_UAI_0291104T"} donne vrai ;
      * « ENT_PARTAGE_UAI_0291104T/cours » (un fichier à l'intérieur) donne faux.
@@ -113,6 +108,11 @@ public class DesktopConfigHelper {
         return false;
     }
 
+    /**
+     * UAI pour lesquels un dossier synchronisé doit exister : TOUS les UAI de l'utilisateur (multi-sites : un dossier par UAI),
+     * dans son ordre, en majuscules et sans doublon. Aucun UAI donne une liste vide : « ENT_PARTAGE_UAI_ » seul n'aurait aucun sens.
+     * Exemple : [" 0291104t", "0290642R", "0291104T", ""] donne ["0291104T", "0290642R"] ; null ou [] ne donne rien.
+     */
     public static List<String> distinctUai(List<String> userUai) {
         final List<String> result = new java.util.ArrayList<>();
         if (userUai == null) {
@@ -162,7 +162,9 @@ public class DesktopConfigHelper {
             } else {
                 String prefix = national != null && national.containsKey(Field.SYNCFOLDER)
                         ? national.getString(Field.SYNCFOLDER) : Field.DEFAULT_SYNC_FOLDER_PREFIX;
-                syncFolder = prefix + structureSuffix(structureUai, structureName);
+                final String suffix = structureSuffix(structureUai, structureName);
+                // Sans UAI ni nom, « ENT_PARTAGE_UAI_ » seul n'a aucun sens : aucun dossier proposé (chaîne vide).
+                syncFolder = suffix.isEmpty() ? "" : prefix + suffix;
             }
             effective.put(Field.SYNCFOLDER, syncFolder);
             effective.put(Field.EXCLUDEDEXTENSIONS,
