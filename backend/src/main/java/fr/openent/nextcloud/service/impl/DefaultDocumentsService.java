@@ -206,29 +206,50 @@ public class DefaultDocumentsService implements DocumentsService {
      * faire échouer l'affichage de la liste si la création échoue.
      */
     @Override
-    public void ensureSyncFolderExists(String host, UserNextcloud.TokenProvider userSession, List<String> userStructures) {
-        if (userStructures == null || userStructures.isEmpty()) {
-            return; // aucun établissement : pas de dossier synchronisé (« ENT_PARTAGE_UAI_ » seul n'aurait aucun sens)
+    public void ensureSyncFolderExists(String host, UserNextcloud.TokenProvider userSession, List<String> userStructures,
+                                       List<String> userUai) {
+        // Un dossier par UAI de l'utilisateur (multi-sites) ; aucun s'il n'a aucun UAI. Les UAI viennent de la session : pas de
+        // requête sur le graphe. La surcharge locale d'un établissement n'est lue que si l'utilisateur n'en a qu'un (l'association
+        // établissement ↔ UAI est alors certaine) ; sinon le nom national (préfixe + UAI) s'applique.
+        final List<String> structuresForOverride = (userStructures != null && userStructures.size() == 1)
+                ? userStructures : java.util.Collections.<String>emptyList();
+        final java.util.Set<String> created = new java.util.HashSet<>();
+        for (String uai : DesktopConfigHelper.distinctUai(userUai)) {
+            resolveAndCreateSyncFolder(host, userSession, structuresForOverride, uai, null, created);
         }
+    }
 
-        // Tous les établissements de l'utilisateur : un dossier par UAI (multi-sites) ; aucun s'il n'a aucun UAI.
-        String cypher = "MATCH (s:Structure) WHERE s.id IN $structureIds RETURN s.id as id, s.UAI as UAI, s.name as name";
-        JsonObject params = new JsonObject().put("structureIds", new JsonArray(userStructures));
-        neo4j.execute(cypher, params, org.entcore.common.neo4j.Neo4jResult.validResultHandler(event -> {
-            JsonArray results = event.isRight() ? event.right().getValue() : new JsonArray();
-            final java.util.Map<String, JsonObject> byId = new java.util.HashMap<>();
-            results.forEach(o -> byId.put(((JsonObject) o).getString("id"), (JsonObject) o));
-            final List<JsonObject> ordered = new java.util.ArrayList<>();
-            userStructures.forEach(id -> { if (byId.containsKey(id)) ordered.add(byId.get(id)); });
-            final java.util.Set<String> created = new java.util.HashSet<>();
-            for (JsonObject structure : DesktopConfigHelper.structuresWithUai(ordered)) {
-                // La configuration locale se lit sur CET établissement : il passe en tête de liste.
-                final List<String> thisFirst = new java.util.ArrayList<>(userStructures);
-                thisFirst.remove(structure.getString("id"));
-                thisFirst.add(0, structure.getString("id"));
-                resolveAndCreateSyncFolder(host, userSession, thisFirst, structure.getString("UAI"), null, created);
+    @Override
+    public io.vertx.core.Future<Void> assertNotSyncFolder(List<String> userStructures, List<String> userUai, List<String> paths) {
+        final List<String> uais = DesktopConfigHelper.distinctUai(userUai);
+        if (uais.isEmpty() || paths == null || paths.isEmpty()) {
+            return io.vertx.core.Future.succeededFuture();
+        }
+        final List<String> structuresForOverride = (userStructures != null && userStructures.size() == 1)
+                ? userStructures : java.util.Collections.<String>emptyList();
+        final List<io.vertx.core.Future<String>> names = new java.util.ArrayList<>();
+        for (String uai : uais) {
+            names.add(DesktopConfigHelper.getSyncFolderName(mongoDb, structuresForOverride, uai, null));
+        }
+        return io.vertx.core.Future.join(names).transform(ar -> {
+            final List<String> protectedNames = new java.util.ArrayList<>();
+            for (io.vertx.core.Future<String> f : names) {
+                if (f.succeeded() && f.result() != null) protectedNames.add(f.result());
             }
-        }));
+            for (String path : paths) {
+                if (DesktopConfigHelper.isProtectedSyncFolder(protectedNames, path)) {
+                    return io.vertx.core.Future.<Void>failedFuture(new SyncFolderProtectedException());
+                }
+            }
+            return io.vertx.core.Future.<Void>succeededFuture();
+        });
+    }
+
+    /** Refus d'une action sur un dossier synchronisé nécessaire à Nextcloud. */
+    public static class SyncFolderProtectedException extends RuntimeException {
+        public SyncFolderProtectedException() {
+            super("nextcloud.syncfolder.protected");
+        }
     }
 
     private void resolveAndCreateSyncFolder(String host, UserNextcloud.TokenProvider userSession,

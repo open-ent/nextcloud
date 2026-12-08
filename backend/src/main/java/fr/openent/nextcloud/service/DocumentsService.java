@@ -31,7 +31,14 @@ public interface DocumentsService {
      * Crée automatiquement, côté serveur Nextcloud, le dossier synchronisé de l'utilisateur
      * s'il n'existe pas déjà (best-effort, ne remonte pas d'erreur bloquante).
      */
-    void ensureSyncFolderExists(String host, UserNextcloud.TokenProvider userSession, List<String> userStructures);
+    /**
+     * Échoue (SyncFolderProtectedException) si l'un des chemins est un dossier synchronisé de l'utilisateur
+     * (ENT_PARTAGE_UAI_<UAI>, premier niveau) : ce dossier est nécessaire aux fonctionnalités Nextcloud, on ne peut ni le supprimer,
+     * ni le renommer/déplacer, ni le déplacer vers l'espace documentaire.
+     */
+    io.vertx.core.Future<Void> assertNotSyncFolder(List<String> userStructures, List<String> userUai, List<String> paths);
+
+    void ensureSyncFolderExists(String host, UserNextcloud.TokenProvider userSession, List<String> userStructures, List<String> userUai);
 
     /**
      * Récupère une URL d'édition bureautique en ligne (OnlyOffice) pour un fichier, via l'API

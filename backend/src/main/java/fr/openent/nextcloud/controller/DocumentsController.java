@@ -69,7 +69,7 @@ public class DocumentsController extends ControllerHelper {
                             // dossier propre à l'établissement de l'utilisateur existe déjà côté
                             // Nextcloud (best-effort, ne bloque jamais l'affichage de la liste).
                             if (StringUtils.isEmpty(path)) {
-                                documentsService.ensureSyncFolderExists(Renders.getHost(request), userSession, user.getStructures());
+                                documentsService.ensureSyncFolderExists(Renders.getHost(request), userSession, user.getStructures(), user.getUai());
                             }
                             return documentsService.listFiles(Renders.getHost(request), userSession, path);
                         })
@@ -231,18 +231,25 @@ public class DocumentsController extends ControllerHelper {
         String destPath = request.getParam(Field.DESTPATH);
         if ((path != null && !path.isEmpty()) && (destPath != null && !destPath.isEmpty())) {
             UserUtils.getUserInfos(eb, request, user ->
-                    userService.getUserSession(user.getUserId())
-                            .compose(userSession -> {
-                                        return documentsService.moveDocument(Renders.getHost(request), userSession, path, destPath);
-                                    }
-                            )
+                            documentsService.assertNotSyncFolder(user.getStructures(), user.getUai(), Arrays.asList(path))
+                            .compose(v -> userService.getUserSession(user.getUserId()))
+                            .compose(userSession -> documentsService.moveDocument(Renders.getHost(request), userSession, path, destPath))
                             .onSuccess(res -> renderJson(request, res))
-                            .onFailure(err -> renderError(request, new JsonObject().put(Field.MESSAGE, err.getMessage()))));
+                            .onFailure(err -> renderRefusOuErreur(request, err, Field.MESSAGE)));
         } else {
             badRequest(request);
         }
     }
 
+
+    /** 403 explicite si l'action touche un dossier synchronisé protégé ; sinon erreur serveur habituelle. */
+    private void renderRefusOuErreur(HttpServerRequest request, Throwable err, String champ) {
+        if (err instanceof fr.openent.nextcloud.service.impl.DefaultDocumentsService.SyncFolderProtectedException) {
+            renderJson(request, new JsonObject().put(champ, err.getMessage()), 403);
+        } else {
+            renderError(request, new JsonObject().put(champ, err.getMessage()));
+        }
+    }
 
     @Delete("/files/user/:userid/delete")
     @ApiDoc("delete documents API")
@@ -252,10 +259,11 @@ public class DocumentsController extends ControllerHelper {
         List<String> paths = request.params().getAll(Field.PATH);
         if ((paths != null && !paths.isEmpty())) {
             UserUtils.getUserInfos(eb, request, user ->
-                    userService.getUserSession(user.getUserId())
+                    documentsService.assertNotSyncFolder(user.getStructures(), user.getUai(), paths)
+                            .compose(v -> userService.getUserSession(user.getUserId()))
                             .compose(userSession -> documentsService.deleteDocuments(Renders.getHost(request), userSession, paths))
                             .onSuccess(res -> renderJson(request, res))
-                            .onFailure(err -> renderError(request, new JsonObject().put(Field.MESSAGE, err.getMessage()))));
+                            .onFailure(err -> renderRefusOuErreur(request, err, Field.MESSAGE)));
         } else {
             badRequest(request);
         }
@@ -363,10 +371,11 @@ public class DocumentsController extends ControllerHelper {
         String parentId = request.params().get(Field.PARENTID);
         if (Boolean.FALSE.equals(listFiles.isEmpty()))
             UserUtils.getUserInfos(eb, request, user ->
-                userService.getUserSession(user.getUserId())
+                documentsService.assertNotSyncFolder(user.getStructures(), user.getUai(), listFiles)
+                        .compose(v -> userService.getUserSession(user.getUserId()))
                         .compose(userSession -> documentsService.moveDocumentToWorkspace(Renders.getHost(request), userSession, user, listFiles, parentId))
                         .onSuccess(res -> renderJson(request, new JsonObject().put(Field.DATA, res)))
-                        .onFailure(err -> renderError(request, new JsonObject().put(Field.ERROR, err.getMessage()))));
+                        .onFailure(err -> renderRefusOuErreur(request, err, Field.ERROR)));
         else
             badRequest(request);
     }

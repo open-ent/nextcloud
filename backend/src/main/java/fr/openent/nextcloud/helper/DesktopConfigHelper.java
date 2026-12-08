@@ -86,23 +86,45 @@ public class DesktopConfigHelper {
     }
 
     /**
-     * Établissements pour lesquels un dossier synchronisé doit exister : TOUS ceux de l'utilisateur qui ont un UAI (utilisateur
-     * multi-sites : un dossier par UAI), dans l'ordre de l'utilisateur, sans doublon d'UAI. Un établissement sans UAI n'en donne
-     * aucun : « ENT_PARTAGE_UAI_ » seul n'aurait aucun sens, et le nom ne remplace pas l'UAI.
-     * Exemple : [sans UAI, UAI 0291104T, UAI 0290642R] donne les deux derniers ; [sans UAI] ne donne rien.
-     *
-     * @param orderedStructures lignes {id, UAI, name}, dans l'ordre des établissements de l'utilisateur
+     * UAI pour lesquels un dossier synchronisé doit exister : TOUS les UAI de l'utilisateur (multi-sites : un dossier par UAI),
+     * dans son ordre, en majuscules et sans doublon. Aucun UAI donne une liste vide : « ENT_PARTAGE_UAI_ » seul n'aurait aucun sens.
+     * Exemple : [" 0291104t", "0290642R", "0291104T", ""] donne ["0291104T", "0290642R"] ; null ou [] ne donne rien.
      */
-    public static List<JsonObject> structuresWithUai(List<JsonObject> orderedStructures) {
-        final List<JsonObject> result = new java.util.ArrayList<>();
-        if (orderedStructures == null) {
+    /**
+     * Vrai si le chemin désigne à lui seul (premier niveau) l'un des dossiers synchronisés protégés.
+     * Exemple : « /ENT_PARTAGE_UAI_0291104T/ » ou « ent_partage_uai_0291104t » avec protégés {"ENT_PARTAGE_UAI_0291104T"} donne vrai ;
+     * « ENT_PARTAGE_UAI_0291104T/cours » (un fichier à l'intérieur) donne faux.
+     */
+    public static boolean isProtectedSyncFolder(java.util.Collection<String> protectedNames, String path) {
+        if (path == null || protectedNames == null) {
+            return false;
+        }
+        String clean = path.trim();
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        if (clean.isEmpty() || clean.contains("/")) {
+            return false;
+        }
+        for (String name : protectedNames) {
+            if (name != null && name.equalsIgnoreCase(clean)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static List<String> distinctUai(List<String> userUai) {
+        final List<String> result = new java.util.ArrayList<>();
+        if (userUai == null) {
             return result;
         }
-        final java.util.Set<String> seen = new java.util.HashSet<>();
-        for (JsonObject row : orderedStructures) {
-            final String uai = row.getString("UAI");
-            if (uai != null && !uai.trim().isEmpty() && seen.add(uai.trim().toUpperCase())) {
-                result.add(row);
+        for (String uai : userUai) {
+            if (uai == null || uai.trim().isEmpty()) {
+                continue;
+            }
+            final String clean = uai.trim().toUpperCase();
+            if (!result.contains(clean)) {
+                result.add(clean);
             }
         }
         return result;
