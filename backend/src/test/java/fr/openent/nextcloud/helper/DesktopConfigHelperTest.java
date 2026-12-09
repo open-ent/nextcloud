@@ -33,4 +33,12 @@ public class DesktopConfigHelperTest {
         assertFalse(DesktopConfigHelper.isProtectedSyncFolder(noms, null));
         assertFalse(DesktopConfigHelper.isProtectedSyncFolder(noms, "/"));
     }
+
+    @Test
+    public void isProtectedSyncFolder_uaiHorsSessionNonProtege() {
+        // Seul le dossier d'un UAI de la session est protégé : celui d'un autre UAI reste supprimable.
+        final java.util.List<String> noms = Collections.singletonList("ENT_PARTAGE_UAI_0291104T");
+        assertFalse(DesktopConfigHelper.isProtectedSyncFolder(noms, "ENT_PARTAGE_UAI_0014147L"));
+        assertFalse(DesktopConfigHelper.isProtectedSyncFolder(Collections.<String>emptyList(), "ENT_PARTAGE_UAI_0291104T"));
+    }
 }
