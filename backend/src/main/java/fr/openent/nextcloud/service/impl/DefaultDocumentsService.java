@@ -208,6 +208,10 @@ public class DefaultDocumentsService implements DocumentsService {
     @Override
     public void ensureSyncFolderExists(String host, UserNextcloud.TokenProvider userSession, List<String> userStructures,
                                        List<String> userUai) {
+        // Sans jeton (compte Nextcloud non provisionné), aucun appel possible : on évite l'exception dans les rappels asynchrones.
+        if (userSession == null || userSession.token() == null) {
+            return;
+        }
         // Un dossier par UAI de l'utilisateur (multi-sites) ; aucun s'il n'a aucun UAI. Les UAI viennent de la session : pas de
         // requête sur le graphe. La surcharge locale d'un établissement n'est lue que si l'utilisateur n'en a qu'un (l'association
         // établissement ↔ UAI est alors certaine) ; sinon le nom national (préfixe + UAI) s'applique.
