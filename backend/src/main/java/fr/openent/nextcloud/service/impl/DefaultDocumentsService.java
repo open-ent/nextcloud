@@ -217,6 +217,32 @@ public class DefaultDocumentsService implements DocumentsService {
         for (String uai : DesktopConfigHelper.distinctUai(userUai)) {
             resolveAndCreateSyncFolder(host, userSession, structuresForOverride, uai, null, created);
         }
+        removeFolderWithoutCode(host, userSession);
+    }
+
+    /**
+     * Supprime le dossier « ENT_PARTAGE_UAI_ » sans code (préfixe seul), créé par les anciennes versions : il n'a aucun sens.
+     * Placé dans la corbeille Nextcloud (récupérable). Un dossier absent (404) est l'issue normale.
+     */
+    private void removeFolderWithoutCode(String host, UserNextcloud.TokenProvider userSession) {
+        DesktopConfigHelper.findConfig(mongoDb, Field.UNIQUEID).onSuccess(national -> {
+            final String prefix = national != null && national.containsKey(Field.SYNCFOLDER)
+                    ? national.getString(Field.SYNCFOLDER) : Field.DEFAULT_SYNC_FOLDER_PREFIX;
+            if (prefix == null || prefix.trim().isEmpty()) {
+                return;
+            }
+            final NextcloudConfig nextcloudConfig = this.nextcloudConfigMapByHost.get(host);
+            this.client.requestAbs(HttpMethod.DELETE, nextcloudConfig.host() + nextcloudConfig.webdavEndpoint() + "/" +
+                            userSession.userId() + "/" + StringHelper.encodeUrlForNc(prefix))
+                    .basicAuthentication(userSession.userId(), userSession.token())
+                    .send(responseAsync -> {
+                        if (responseAsync.failed()) {
+                            log.warn("[Nextcloud@removeFolderWithoutCode] DELETE failed for " + prefix, responseAsync.cause());
+                        } else if (responseAsync.result().statusCode() == 204) {
+                            log.info("[Nextcloud@removeFolderWithoutCode] Dossier sans code supprimé : " + prefix);
+                        }
+                    });
+        }).onFailure(err -> log.warn("[Nextcloud@removeFolderWithoutCode] " + err.getMessage()));
     }
 
     @Override
