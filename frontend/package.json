@@ -57,7 +57,7 @@
     "@reduxjs/toolkit": "^2.0.1",
     "@splidejs/react-splide": "^0.7.8",
     "dayjs": "1.11.10",
-    "i18next": "23.5.1",
+    "i18next": "26.3.4",
     "i18next-http-backend": "2.2.2",
     "react": "18.2.0",
     "react-dom": "18.2.0",
